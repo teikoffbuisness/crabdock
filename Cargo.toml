@@ -1,6 +1,6 @@
 [package]
 name = "crabdock"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 
@@ -15,10 +15,10 @@ windows = { version = "0.62", features = [
     "Win32_Media_Audio_Endpoints","Win32_System_Com","Win32_UI_WindowsAndMessaging"
 ] }
 windows-sys = { version = "0.61", features = [
-    "Win32_Foundation", "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp","Win32_System_Registry","Win32_System_Time","Win32_Foundation", "Win32_Graphics_Dwm","Win32_Graphics_Gdi",
     "Win32_System_Com", "Win32_System_Console", "Win32_System_LibraryLoader",
     "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_Security",
-    "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_HiDpi",
+    "Win32_UI_Controls_Dialogs","Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Storage_Packaging_Appx"
 ] }

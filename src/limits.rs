@@ -23,12 +23,14 @@ pub struct Quota {
 }
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct Reading {
+    pub credits: [Option<u64>; 2],
+    pub models: [String; 2],
     pub visible: bool,
     pub short: Option<Quota>,
     pub week: Option<Quota>,
     pub sampled: u64,
 }
-pub type Limits = [Reading; 2];
+pub type Limits = [Reading; 3];
 impl Reading {
     fn fresh(mut self, at: u64) -> Option<Self> {
         if self.sampled > at + 120 {
@@ -116,6 +118,8 @@ fn desktop(data: &Value, at: u64) -> Option<Reading> {
         Some(q)
     };
     Reading {
+        credits: Default::default(),
+        models: Default::default(),
         visible: false,
         sampled,
         short: window("fh", 18000),
@@ -126,6 +130,8 @@ fn desktop(data: &Value, at: u64) -> Option<Reading> {
 fn code(data: &Value, sampled: u64, at: u64) -> Option<Reading> {
     let parse = |v: &Value| quota(&v["used_percentage"], v["resets_at"].as_u64());
     Reading {
+        credits: Default::default(),
+        models: Default::default(),
         visible: false,
         sampled,
         short: parse(&data["five_hour"]),
@@ -218,7 +224,7 @@ fn codex_home() -> PathBuf {
 }
 /// Whether Claude Code and Codex are working right now: an agent appends to
 /// its session log while it thinks and runs tools. Only file times are read.
-pub fn busy() -> [bool; 2] {
+pub fn busy(open: [bool; 3]) -> [bool; 3] {
     let recent = |t: SystemTime| {
         SystemTime::now()
             .duration_since(t)
@@ -237,27 +243,30 @@ pub fn busy() -> [bool; 2] {
             })
         })
     };
-    let claude = fs::read_dir(claude_root).is_ok_and(|projects| {
-        projects.flatten().take(2048).any(|project| {
-            let dir = project.path();
-            fresh_log(&dir)
-                || fs::read_dir(&dir).is_ok_and(|sessions| {
-                    sessions.flatten().take(4096).any(|s| {
-                        s.file_type().is_ok_and(|t| t.is_dir())
-                            && s.metadata().and_then(|m| m.modified()).is_ok_and(recent)
-                            && fresh_log(&s.path().join("subagents"))
+    let claude = open[0]
+        && fs::read_dir(claude_root).is_ok_and(|projects| {
+            projects.flatten().take(2048).any(|project| {
+                let dir = project.path();
+                fresh_log(&dir)
+                    || fs::read_dir(&dir).is_ok_and(|sessions| {
+                        sessions.flatten().take(4096).any(|s| {
+                            s.file_type().is_ok_and(|t| t.is_dir())
+                                && s.metadata().and_then(|m| m.modified()).is_ok_and(recent)
+                                && fresh_log(&s.path().join("subagents"))
+                        })
                     })
-                })
-        })
-    });
+            })
+        });
     let mut files = Vec::new();
-    most_recent(&codex_home().join("sessions"), 3, &mut files);
+    if open[1] {
+        most_recent(&codex_home().join("sessions"), 3, &mut files);
+    }
     let codex = files.iter().any(|(t, _)| recent(*t));
-    [claude, codex]
+    [claude, codex, false]
 }
 /// Cheap change detector over the files `read` uses: only their times.
 /// The worker re-reads limits the moment this changes.
-pub fn stamp(dir: &Path) -> u64 {
+pub fn stamp(dir: &Path, open: [bool; 3]) -> u64 {
     let mut h = 0u64;
     let mut add = |t: Option<SystemTime>| {
         if let Some(d) = t.and_then(|t| t.duration_since(UNIX_EPOCH).ok()) {
@@ -265,12 +274,16 @@ pub fn stamp(dir: &Path) -> u64 {
         }
     };
     let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    add(time(
-        &path("APPDATA").join("Claude/plan-usage-history.json"),
-    ));
-    add(time(&dir.join("claude-limits.json")));
+    if open[0] {
+        add(time(
+            &path("APPDATA").join("Claude/plan-usage-history.json"),
+        ));
+        add(time(&dir.join("claude-limits.json")));
+    }
     let mut files = Vec::new();
-    most_recent(&codex_home().join("sessions"), 3, &mut files);
+    if open[1] {
+        most_recent(&codex_home().join("sessions"), 3, &mut files);
+    }
     add(files.iter().map(|f| f.0).max());
     h
 }
@@ -339,22 +352,20 @@ fn claude(config_dir: &Path, at: u64) -> Option<Reading> {
     }
     status.or(latest)
 }
-pub fn read(dir: &Path, open: [bool; 2]) -> Limits {
+pub fn read(dir: &Path, open: [bool; 3]) -> Limits {
     let root = codex_home();
     let at = now();
     std::array::from_fn(|i| {
+        if !open[i] || i == 2 {
+            return Reading::default();
+        }
         let mut r = if i == 0 {
             claude(dir, at)
         } else {
             codex(&root, at)
         }
         .unwrap_or_default();
-        // Show a provider whose app is open, or whose reading is recent
-        // (e.g. Claude Code in a terminal via the statusLine adapter).
-        r.visible = open[i] || (r.sampled > 0 && at.saturating_sub(r.sampled) < 1800);
-        if !r.visible {
-            return Reading::default();
-        }
+        r.visible = true;
         r
     })
 }

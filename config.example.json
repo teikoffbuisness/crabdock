@@ -1,12 +1,16 @@
 {
   "animation_speed": 1.0,
   "island": true,
+  "compact": false,
   "crab": true,
   "sprite_path": null,
   "theme": "dark",
   "accent": "#87BEF5",
   "monitors": "primary",
   "limits": true,
+  "claude": true,
+  "codex": true,
+  "antigravity": true,
   "show_remaining": false,
   "notifications": true
 }

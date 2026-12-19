@@ -23,12 +23,16 @@ pub enum Monitors {
 pub struct Config {
     pub animation_speed: f32,
     pub island: bool,
+    pub compact: bool,
     pub crab: bool,
     pub sprite_path: Option<PathBuf>,
     pub theme: Theme,
     pub accent: String,
     pub monitors: Monitors,
     pub limits: bool,
+    pub claude: bool,
+    pub codex: bool,
+    pub antigravity: bool,
     pub show_remaining: bool,
     pub notifications: bool,
 }
@@ -37,12 +41,16 @@ impl Default for Config {
         Self {
             animation_speed: 1.,
             island: true,
+            compact: false,
             crab: true,
             sprite_path: None,
             theme: Theme::Dark,
             accent: "#87BEF5".into(),
             monitors: Monitors::Primary,
             limits: true,
+            claude: true,
+            codex: true,
+            antigravity: true,
             show_remaining: false,
             notifications: true,
         }

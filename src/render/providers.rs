@@ -48,6 +48,9 @@ fn load(family: &str, light: bool) -> Option<Pixmap> {
     None
 }
 pub fn icon(i: usize, light: bool) -> Option<&'static Pixmap> {
+    if i >= 2 {
+        return None;
+    }
     static ICONS: [OnceLock<Option<Pixmap>>; 4] = [const { OnceLock::new() }; 4];
     ICONS[2 * usize::from(light) + i]
         .get_or_init(|| {

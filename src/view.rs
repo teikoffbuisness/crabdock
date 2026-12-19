@@ -26,7 +26,7 @@ pub struct Scene<'a> {
     pub concealed: bool,
     pub levels: [u8; 4],
     /// Claude Code, Codex: working right now.
-    pub agents: [bool; 2],
+    pub agents: [bool; 3],
 }
 
 impl Scene<'_> {
@@ -34,7 +34,21 @@ impl Scene<'_> {
     fn ticking(&self) -> bool {
         self.config.island
             && self.config.limits
-            && (0..2).any(|i| self.agents[i] && self.limits[i].visible)
+            && (0..3).any(|i| self.agents[i] && self.limits[i].visible)
+    }
+}
+// A reversible time-based curve with zero velocity at both endpoints.
+#[derive(Default)]
+struct RevealMotion {
+    x: f32,
+    phase: f32,
+}
+impl RevealMotion {
+    fn step(&mut self, goal: f32, dt: f32) -> bool {
+        let rate = if goal == 0. { -1. / 0.175 } else { 1. / 0.215 };
+        self.phase = (self.phase + dt * rate).clamp(0., 1.);
+        self.x = self.phase * self.phase * (3. - 2. * self.phase);
+        self.phase != goal
     }
 }
 pub struct View {
@@ -44,7 +58,8 @@ pub struct View {
     hidden: bool,
     check_at: Instant,
     island_dirty: bool,
-    open: Spring,
+    open: RevealMotion,
+    transition: Option<tiny_skia::Pixmap>,
     /// 0 = slid up off the top edge, 1 = fully visible.
     reveal: Spring,
     buttons: Option<usize>,
@@ -63,10 +78,10 @@ pub struct View {
     emote: Option<Emote>,
     tap: bool,
     /// Limits as drawn, [provider][5 h, 7 d], easing towards the readings.
-    gauge: [[f32; 2]; 2],
-    seen: [[Option<f32>; 2]; 2],
+    gauge: [[f32; 2]; 3],
+    seen: [[Option<f32>; 2]; 3],
     /// Last change per gauge and how much of its flash is left (1 → 0).
-    bump: [[(i16, f32); 2]; 2],
+    bump: [[(i16, f32); 2]; 3],
     /// The crab only drops in now and then: 0 = off screen, 1 = here.
     peek: Spring,
     visit_until: Instant,
@@ -88,7 +103,8 @@ impl View {
             hidden: false,
             check_at: now,
             island_dirty: true,
-            open: Spring::default(),
+            open: RevealMotion::default(),
+            transition: None,
             reveal: Spring::default(),
             buttons: None,
             expanded_until: now,
@@ -99,9 +115,9 @@ impl View {
             pet_dir: 1.,
             split: 0.,
             peek: Spring::default(),
-            gauge: [[0.; 2]; 2],
-            seen: [[None; 2]; 2],
-            bump: [[(0, 0.); 2]; 2],
+            gauge: [[0.; 2]; 3],
+            seen: [[None; 2]; 3],
+            bump: [[(0, 0.); 2]; 3],
             // The startup greeting is the first visit.
             visit_until: now + Duration::from_secs(9),
             next_visit: now + Duration::from_secs(120),
@@ -119,6 +135,7 @@ impl View {
         })
     }
     pub fn island_changed(&mut self) {
+        self.transition = None;
         self.island_dirty = true;
     }
     pub fn click(&mut self, h: HWND, right: bool, x: i32, y: i32) -> Hit {
@@ -135,6 +152,7 @@ impl View {
             let center = (self.island.rect.right - self.island.rect.left) as f32 / (2. * s);
             let x = u - center;
             if v < HEIGHT {
+                self.transition = None;
                 self.panel = if x < self.split {
                     Panel::Music
                 } else {
@@ -188,6 +206,8 @@ impl View {
         let walking = self.companion(f, dt, &mut fast) || f.ticking();
         if fast {
             16
+        } else if self.open.x > 0. {
+            25
         } else if walking {
             42
         } else {
@@ -229,12 +249,13 @@ impl View {
             && !pending
         {
             if self.panel != t {
+                self.transition = None;
                 self.panel = t;
                 self.island_dirty = true;
             }
-            self.expanded_until = now + Duration::from_millis(800);
+            self.expanded_until = now + Duration::from_millis(95);
         } else if inside && self.open.x > 0.4 {
-            self.expanded_until = now + Duration::from_millis(800);
+            self.expanded_until = now + Duration::from_millis(95);
         }
         let goal = if !f.concealed && (f.expand || now < self.expanded_until) {
             1.
@@ -242,7 +263,9 @@ impl View {
             0.
         };
         let old = self.open.x;
-        let mut anim = self.open.step(goal, dt.min(0.034)) || pending;
+        let mut anim = self.open.step(goal, dt.min(0.05))
+            || pending
+            || (self.open.x > 0. && !inside && !f.expand);
         if self.ease_gauges(f, dt) {
             anim = true;
             self.island_dirty = true;
@@ -275,7 +298,7 @@ impl View {
                 gauge: self.gauge,
                 bump: self.bump,
             };
-            let pix = island.draw(s);
+            let pix = island.transition_frame(s, &mut self.transition);
             self.split = island.split();
             let slide = (self.slide() * (pix.height() + 2) as f32) as i32;
             self.island.draw(
@@ -290,7 +313,7 @@ impl View {
     /// Count the drawn limits up or down to the readings; flash on a change.
     fn ease_gauges(&mut self, f: &Scene, dt: f32) -> bool {
         let mut moving = false;
-        for i in 0..2 {
+        for i in 0..3 {
             let u = &f.limits[i];
             for (j, q) in [&u.short, &u.week].into_iter().enumerate() {
                 let target = q

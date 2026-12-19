@@ -348,12 +348,14 @@ mod tests {
             })
         };
         let row = |a, b| Reading {
+            credits: Default::default(),
+            models: Default::default(),
             visible: true,
             short: q(a, 2),
             week: q(b, 70),
             sampled: now - 120,
         };
-        let limits = [row(38, 61), row(28, 12)];
+        let limits = [row(38, 61), row(28, 12), Reading::default()];
         let mut track = Track::default();
         track.title = "Прошёл ивент на сервере".into();
         track.artist = "Канал про игры".into();
@@ -397,10 +399,10 @@ mod tests {
                 hover: None,
                 panel,
                 levels: [12, 26, 18, 8],
-                agents: [true, false],
+                agents: [true, false, false],
                 phase: 0.3,
                 gauge: settled(&limits, &Config::default()),
-                bump: [[(0, 0.); 2]; 2],
+                bump: [[(0, 0.); 2]; 3],
             }
             .draw(1.5);
             let mut bg = Pixmap::new(p.width() + 60, p.height() + 30).unwrap();
@@ -431,7 +433,7 @@ mod tests {
         bg.save_png(path).unwrap();
     }
     /// Gauges already settled on the readings, as after the count-up.
-    fn settled(l: &Limits, c: &Config) -> [[f32; 2]; 2] {
+    fn settled(l: &Limits, c: &Config) -> [[f32; 2]; 3] {
         std::array::from_fn(|i| {
             [&l[i].short, &l[i].week].map(|q| {
                 q.as_ref()
@@ -454,6 +456,8 @@ mod tests {
             })
         };
         let claude = Reading {
+            credits: Default::default(),
+            models: Default::default(),
             visible: true,
             short: Some(Quota {
                 used: 51,
@@ -464,20 +468,25 @@ mod tests {
             sampled: now - 6 * 60,
         };
         let codex = Reading {
+            credits: Default::default(),
+            models: Default::default(),
             visible: true,
             short: exact(28, 3 * 3600 + 40 * 60),
             week: exact(12, 4 * 86400 + 5 * 3600),
             sampled: now - 60,
         };
-        let default_limits = [claude.clone(), codex.clone()];
-        let single = [claude.clone(), Reading::default()];
+        let default_limits = [claude.clone(), codex.clone(), Reading::default()];
+        let single = [claude.clone(), Reading::default(), Reading::default()];
         let nodata = [
             Reading {
+                credits: Default::default(),
+                models: Default::default(),
                 visible: true,
                 short: None,
                 week: None,
                 sampled: 0,
             },
+            Reading::default(),
             Reading::default(),
         ];
         let dark = Config::default();
@@ -492,24 +501,24 @@ mod tests {
         let track = Track::default();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".qa");
         std::fs::create_dir_all(&dir).unwrap();
-        let quiet = [[(0, 0.); 2]; 2];
+        let quiet = [[(0, 0.); 2]; 3];
         // Claude's 5 h just jumped 38 → 51 and is still counting up.
-        let jump = [[(13, 0.8), (1, 0.8)], [(0, 0.); 2]];
+        let jump = [[(13, 0.8), (1, 0.8)], [(0, 0.); 2], [(0, 0.); 2]];
         for (name, c, limits, agents, phase, bump) in [
-            ("default", &dark, &default_limits, [false; 2], 0., quiet),
-            ("working", &dark, &default_limits, [true; 2], 0.4, quiet),
-            ("single", &dark, &single, [false; 2], 0., quiet),
+            ("default", &dark, &default_limits, [false; 3], 0., quiet),
+            ("working", &dark, &default_limits, [true; 3], 0.4, quiet),
+            ("single", &dark, &single, [false; 3], 0., quiet),
             (
                 "remaining",
                 &remaining,
                 &default_limits,
-                [false; 2],
+                [false; 3],
                 0.,
                 quiet,
             ),
-            ("light", &light, &default_limits, [false; 2], 0., quiet),
-            ("nodata", &dark, &nodata, [false; 2], 0., quiet),
-            ("bump", &dark, &default_limits, [false; 2], 0., jump),
+            ("light", &light, &default_limits, [false; 3], 0., quiet),
+            ("nodata", &dark, &nodata, [false; 3], 0., quiet),
+            ("bump", &dark, &default_limits, [false; 3], 0., jump),
         ] {
             let mut gauge = settled(limits, c);
             if name == "bump" {
@@ -535,6 +544,61 @@ mod tests {
         }
     }
     #[test]
+    fn compact_modes_preserve_hover_targets() {
+        let c = Config {
+            compact: true,
+            ..Default::default()
+        };
+        let mut limits = Limits::default();
+        for r in &mut limits {
+            r.visible = true;
+        }
+        let mut track = Track::default();
+        track.title = "Music".into();
+        let mut island = Island {
+            c: &c,
+            track: &track,
+            limits: &limits,
+            time: "09:41",
+            toast: None,
+            open: 0.,
+            hover: None,
+            panel: crate::muelle::layout::Island::Usage,
+            levels: [0; 4],
+            agents: [false; 3],
+            phase: 0.,
+            gauge: [[0.; 2]; 3],
+            bump: [[(0, 0.); 2]; 3],
+        };
+        for count in 0..=3 {
+            let mut subset = limits.clone();
+            for (i, r) in subset.iter_mut().enumerate() {
+                r.visible = match count {
+                    1 => i == 1,
+                    _ => i < count,
+                };
+                r.short = Some(crate::limits::Quota::default());
+            }
+            let sample = Island {
+                limits: &subset,
+                agents: [false, true, false],
+                gauge: [[25.; 2]; 3],
+                ..island
+            };
+            let p = sample.draw(1.);
+            assert_eq!(p.width(), [86, 166, 242, 318][count]);
+            if std::env::var_os("CRABDOCK_PREVIEW").is_some() {
+                p.save_png(format!(".qa/mini-{count}.png")).unwrap();
+            }
+        }
+        assert_eq!(island.split(), -85.);
+        island.open = 1.;
+        assert_eq!(island.draw(1.).width(), 464);
+        let empty = Limits::default();
+        island.limits = &empty;
+        assert!(island.split().is_infinite());
+    }
+    #[test]
     fn island_rasterizes_at_fractional_dpi() {
         let p = Island {
             c: &Config::default(),
@@ -546,13 +610,14 @@ mod tests {
             hover: None,
             panel: crate::muelle::layout::Island::Usage,
             levels: [0; 4],
-            agents: [false; 2],
+            agents: [false; 3],
             phase: 0.,
-            gauge: [[0.; 2]; 2],
-            bump: [[(0, 0.); 2]; 2],
+            gauge: [[0.; 2]; 3],
+            bump: [[(0, 0.); 2]; 3],
         }
         .draw(1.25);
         assert_eq!(p.width(), 580);
         assert_eq!(p.data().last().copied(), Some(0));
     }
 }
+pub mod glass;

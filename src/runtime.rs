@@ -70,7 +70,7 @@ pub fn run(dir: &Path) -> Result<(), String> {
 
     let mut track = Track::default();
     let mut limits = Limits::default();
-    let mut agents = [false; 2];
+    let mut agents = [false; 3];
     let mut time = clock();
     let mut last = Instant::now();
     let mut display_check = last;
@@ -101,6 +101,7 @@ pub fn run(dir: &Path) -> Result<(), String> {
                     display_check = Instant::now();
                     continue;
                 }
+                Event::Settings => 1,
                 Event::Toggle => 4,
                 Event::Menu => menu(concealed, hotkey),
                 Event::Click(h, right, x, y) => {
@@ -119,7 +120,7 @@ pub fn run(dir: &Path) -> Result<(), String> {
             };
             match command {
                 1 => {
-                    let _ = std::process::Command::new("notepad.exe").arg(&path).spawn();
+                    crate::settings::open(path.clone());
                 }
                 2 => {
                     let _ = refresh.try_send(Request::Reload);
@@ -162,12 +163,16 @@ pub fn run(dir: &Path) -> Result<(), String> {
                 dirty(&mut views);
             }
             if snap.limits != limits {
-                for i in 0..2 {
+                for i in 0..3 {
                     if let (Some(a), Some(b)) = (&limits[i].short, &snap.limits[i].short)
                         && ((a.used < 90 && b.used >= 90) || (a.used < 100 && b.used == 100))
                     {
                         toast = Some((
-                            format!("{} • использовано {}%", ["Claude", "Codex"][i], b.used),
+                            format!(
+                                "{} • использовано {}%",
+                                ["Claude", "Codex", "Antigravity"][i],
+                                b.used
+                            ),
                             now,
                         ));
                     }
@@ -249,6 +254,14 @@ pub fn run(dir: &Path) -> Result<(), String> {
             .map(|v| v.update(&scene))
             .min()
             .unwrap_or(200);
+        // Pace moving frames against the desktop compositor. A plain 16 ms
+        // message timeout can round up to two Windows timer ticks.
+        if delay == 16
+            && unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } >= 0
+            && now.elapsed() >= Duration::from_millis(2)
+        {
+            continue;
+        }
         let elapsed = now.elapsed().as_millis() as u32;
         win::wait(delay.saturating_sub(elapsed).max(1));
     }

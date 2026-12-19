@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod antigravity;
 mod core;
 mod limits;
 mod media;
@@ -6,6 +7,8 @@ mod muelle;
 mod pixels;
 mod render;
 mod runtime;
+mod settings;
+mod startup;
 mod view;
 mod win;
 mod worker;
@@ -17,6 +20,23 @@ fn start() -> Result<(), String> {
     let dir = PathBuf::from(env::var_os("APPDATA").ok_or("APPDATA is missing")?).join("CrabDock");
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
+        Some("--settings") => {
+            unsafe {
+                let h = FindWindowW(w!("CrabDock.Surface"), w!("CrabDock"));
+                if !h.is_null() {
+                    PostMessageW(h, WM_COMMAND, 1, 0);
+                    return Ok(());
+                }
+            }
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let path = dir.join("config.json");
+            if !path.exists() {
+                core::Config::default()
+                    .save(&path)
+                    .map_err(|e| e.to_string())?;
+            }
+            settings::open(path);
+        }
         Some("--quit") => {
             unsafe {
                 let h = FindWindowW(w!("CrabDock.Surface"), w!("CrabDock"));

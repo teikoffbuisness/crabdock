@@ -14,7 +14,7 @@ pub struct Snapshot {
     pub error: Option<String>,
     pub config: Option<Config>,
     /// Claude Code, Codex: working right now.
-    pub agents: [bool; 2],
+    pub agents: [bool; 3],
 }
 pub enum Request {
     Reload,
@@ -24,12 +24,13 @@ pub fn start(path: PathBuf, mut config: Config) -> (SyncSender<Request>, Receive
     let (tx, rx) = mpsc::sync_channel(2);
     thread::spawn(move || {
         let mut limits = Limits::default();
-        let mut previous = [false; 2];
+        let mut previous = [false; 3];
         let mut next = Instant::now();
         let mut stamp = None;
         let mut reload = true;
         let mut sources = 0;
-        let mut was_busy = [false; 2];
+        let mut ag = crate::antigravity::Cache::default();
+        let mut was_busy = [false; 3];
         let dir = path.parent().unwrap().to_path_buf();
         loop {
             let mut error = None;
@@ -48,16 +49,22 @@ pub fn start(path: PathBuf, mut config: Config) -> (SyncSender<Request>, Receive
                 }
             }
             let open = if config.island && config.limits {
-                open_clients()
+                let found = open_clients();
+                let enabled = [config.claude, config.codex, config.antigravity];
+                std::array::from_fn(|i| found[i] && enabled[i])
             } else {
-                [false; 2]
+                [false; 3]
             };
-            let watch = config.island && config.limits;
-            let agents = if watch { limits::busy() } else { [false; 2] };
+            let watch = open.contains(&true);
+            let agents = if watch {
+                limits::busy(open)
+            } else {
+                [false; 3]
+            };
             // Re-read as soon as a source file changes or an agent finishes
             // a turn; the timer is only a fallback.
-            let fresh = if watch { limits::stamp(&dir) } else { 0 };
-            let finished = (0..2).any(|i| was_busy[i] && !agents[i]);
+            let fresh = if watch { limits::stamp(&dir, open) } else { 0 };
+            let finished = (0..3).any(|i| was_busy[i] && !agents[i]);
             was_busy = agents;
             if open != previous || fresh != sources || finished || Instant::now() >= next {
                 previous = open;
@@ -69,6 +76,7 @@ pub fn start(path: PathBuf, mut config: Config) -> (SyncSender<Request>, Receive
                 }
                 next = Instant::now() + Duration::from_secs(60);
             }
+            limits[2] = ag.get(open[2]);
             if tx
                 .send(Snapshot {
                     limits: limits.clone(),
@@ -93,6 +101,7 @@ pub fn start(path: PathBuf, mut config: Config) -> (SyncSender<Request>, Receive
 fn client(path: &str) -> Option<usize> {
     let path = path.to_ascii_lowercase();
     match path.rsplit('\\').next()? {
+        "antigravity.exe" => Some(2),
         "claude.exe" => Some(0),
         "codex.exe" if !path.contains(r"\resources\") => Some(1),
         "chatgpt.exe" if path.contains(r"\openai.codex_") => Some(1),
@@ -100,7 +109,7 @@ fn client(path: &str) -> Option<usize> {
     }
 }
 
-fn open_clients() -> [bool; 2] {
+fn open_clients() -> [bool; 3] {
     use windows_sys::Win32::{Foundation::*, System::Threading::*, UI::WindowsAndMessaging::*};
     unsafe extern "system" fn visit(hwnd: HWND, param: LPARAM) -> i32 {
         unsafe {
@@ -121,7 +130,7 @@ fn open_clients() -> [bool; 2] {
             let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len);
             CloseHandle(process);
             // EnumWindows invokes callbacks synchronously on this thread.
-            let found = &mut *(param as *mut [bool; 2]);
+            let found = &mut *(param as *mut [bool; 3]);
             if ok != 0
                 && let Some(i) = client(&String::from_utf16_lossy(&buf[..len as usize]))
             {
@@ -130,7 +139,7 @@ fn open_clients() -> [bool; 2] {
             i32::from(!found.iter().all(|&v| v))
         }
     }
-    let mut found = [false; 2];
+    let mut found = [false; 3];
     unsafe {
         EnumWindows(Some(visit), std::ptr::addr_of_mut!(found) as LPARAM);
     }

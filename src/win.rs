@@ -33,6 +33,7 @@ static CLOSED: AtomicBool = AtomicBool::new(false);
 thread_local! {static QUEUE:RefCell<Vec<Event>>=const{RefCell::new(Vec::new())};}
 pub enum Event {
     Click(HWND, bool, i32, i32),
+    Settings,
     Menu,
     Toggle,
     Displays,
@@ -99,6 +100,7 @@ pub fn finished() {
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let host = h as usize == HOST.load(Ordering::Acquire);
     match msg {
+        WM_COMMAND if host && wp == 1 => enqueue(Event::Settings),
         WM_CLOSE => enqueue(Event::Quit),
         WM_QUERYENDSESSION => return 1,
         WM_ENDSESSION if host && wp != 0 => enqueue(Event::Quit),

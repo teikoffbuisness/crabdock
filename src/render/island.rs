@@ -5,13 +5,22 @@
 use super::*;
 use crate::muelle::layout::{Island as Panel, *};
 
+const COMPACT_SLOT: f32 = 76.;
 const CLAUDE: Ink = [217, 119, 87, 255];
 const CODEX: Ink = [135, 190, 245, 255];
-const COLORS: [Ink; 2] = [CLAUDE, CODEX];
-const NAMES: [&str; 2] = ["Claude", "Codex"];
+const AG: Ink = [93, 211, 164, 255];
+const COLORS: [Ink; 3] = [CLAUDE, CODEX, AG];
+const NAMES: [&str; 3] = ["Claude", "Codex", "Antigravity"];
 /// Bars and figures at 90 % and above.
 const WARN: Ink = [255, 84, 104, 255];
 const USAGE_TOP: f32 = 42.;
+fn card_height(i: usize, u: &crate::limits::Reading) -> f32 {
+    if i == 2 && u.week.is_none() {
+        USAGE_CARD - 36.
+    } else {
+        USAGE_CARD
+    }
+}
 const USAGE_CARD: f32 = 140.;
 const USAGE_GAP: f32 = 10.;
 
@@ -106,14 +115,7 @@ fn provider(a: &mut Canvas, index: usize, b: B, light: bool) {
     if let Some(p) = providers::icon(index, light) {
         a.stamp(p, b, false)
     } else {
-        a.text(
-            if index == 0 { "Cl" } else { "Cx" },
-            b,
-            12.,
-            true,
-            true,
-            COLORS[index],
-        );
+        a.text(["Cl", "Cx", "Ag"][index], b, 12., true, true, COLORS[index]);
     }
 }
 pub struct Island<'a> {
@@ -127,13 +129,13 @@ pub struct Island<'a> {
     pub hover: Option<usize>,
     pub levels: [u8; 4],
     /// Claude Code, Codex: working right now.
-    pub agents: [bool; 2],
+    pub agents: [bool; 3],
     /// Seconds, for small looping animations.
     pub phase: f32,
     /// Limits as drawn, easing towards the readings: [provider][5 h, 7 d].
-    pub gauge: [[f32; 2]; 2],
+    pub gauge: [[f32; 2]; 3],
     /// Last change and what is left of its flash (1 → 0).
-    pub bump: [[(i16, f32); 2]; 2],
+    pub bump: [[(i16, f32); 2]; 3],
 }
 impl Island<'_> {
     fn ink(&self) -> Ink {
@@ -159,13 +161,43 @@ impl Island<'_> {
             .filter(|r| r.visible && self.c.limits)
             .count()
     }
-    pub fn split(&self) -> f32 {
-        let w = Self::music_width(self.track);
-        match self.count() {
-            0 => f32::INFINITY,
-            1 => (w - 145.) * 0.5,
-            _ => (w - 268.) * 0.5,
+    fn spans(&self) -> (Span, Option<Span>) {
+        let count = self.count();
+        if self.c.compact {
+            let w = if count == 0 { 86. } else { 70. };
+            let right = if count == 0 {
+                0.
+            } else {
+                count as f32 * COMPACT_SLOT + 20.
+            };
+            let left = 600. - (w + right) * 0.5;
+            let music = Span {
+                left,
+                right: left + w,
+            };
+            return (
+                music,
+                (count > 0).then_some(Span {
+                    left: music.right + 8.,
+                    right: left + w + right,
+                }),
+            );
         }
+        let [(_, music), (_, usage)] = trigger_layout_sized(
+            Span {
+                left: 0.,
+                right: 1200.,
+            },
+            600.,
+            1.,
+            Some(Self::music_width(self.track)),
+            count,
+        );
+        (music.unwrap(), usage)
+    }
+    pub fn split(&self) -> f32 {
+        let (music, usage) = self.spans();
+        usage.map_or(f32::INFINITY, |u| (music.right + u.left) * 0.5 - 600.)
     }
     /// Colour of the playing artwork, or the configured accent.
     fn tint(&self) -> Ink {
@@ -203,6 +235,54 @@ impl Island<'_> {
         let ink = self.ink();
         let track = self.track;
         let active = !track.title.is_empty();
+        if self.c.compact {
+            if active {
+                let x = left + 24.;
+                if let Some(cover) = &track.cover {
+                    let mut tile = Canvas::new(18., 18., a.s);
+                    tile.stamp(cover, B::new(0., 0., 18., 18.), false);
+                    let mut mask = Mask::new(tile.image.width(), tile.image.height()).unwrap();
+                    mask.fill_path(
+                        &rounded(B::new(0., 0., 18., 18.), 5.),
+                        FillRule::Winding,
+                        true,
+                        tile.t,
+                    );
+                    tile.image.apply_mask(&mask);
+                    a.stamp(&tile.image, B::new(x, 5., 18., 18.), false);
+                } else {
+                    a.text("♫", B::new(x, 0., 18., HEIGHT), 16., true, true, ink);
+                }
+                let tint = accent(self.c);
+                if track.playing {
+                    for (i, level) in self.levels.iter().enumerate() {
+                        let h = ([5., 11., 8., 5.][i] + f32::from(*level) * 0.22)
+                            .min(16.)
+                            .round();
+                        a.fill(
+                            B::new(x + 24. + i as f32 * 4., (HEIGHT - h) * 0.5, 2., h),
+                            1.,
+                            tint,
+                        )
+                    }
+                } else {
+                    for dx in [27., 33.] {
+                        a.fill(B::new(x + dx, 9., 3., 10.), 1.5, alpha(ink, 200))
+                    }
+                }
+            } else {
+                let shift = if self.count() == 0 { 0. } else { 9. };
+                a.text(
+                    self.time,
+                    B::new(left + shift, 0., width, HEIGHT),
+                    14.,
+                    true,
+                    true,
+                    ink,
+                )
+            }
+            return;
+        }
         let side = 18.;
         let x = 23. + side;
         let right_pad = if self.count() > 0 { 12. } else { 22. };
@@ -273,10 +353,36 @@ impl Island<'_> {
             .enumerate()
         {
             let left = span.left + inset + slot as f32 * half;
+            if self.c.compact {
+                let x = span.left + slot as f32 * COMPACT_SLOT + 8.;
+                let light = self.c.theme == Theme::Light;
+                provider(a, index, B::new(x, 5., 18., 18.), light);
+                let value = usage
+                    .credits
+                    .iter()
+                    .flatten()
+                    .next()
+                    .map_or_else(|| self.amount(index, 0, &usage.short), |n| n.to_string());
+                let text = if self.agents[index] {
+                    let tint = [CLAUDE, accent(self.c), AG][index];
+                    mix(ink, tint, 0.58 + 0.20 * (self.phase * 4.).sin())
+                } else {
+                    ink
+                };
+                a.text(
+                    &value,
+                    B::new(x + 23., 0., 44., HEIGHT),
+                    14.,
+                    true,
+                    false,
+                    text,
+                );
+                continue;
+            }
             let start = left + 21.;
             if self.agents[index] {
                 // Three dots in a travelling wave, like someone typing.
-                let ink = [CLAUDE, accent(self.c)][index];
+                let ink = [CLAUDE, accent(self.c), AG][index];
                 for j in 0..3 {
                     let t = self.phase * 7. - j as f32 * 0.9;
                     let up = t.sin().max(0.);
@@ -294,7 +400,18 @@ impl Island<'_> {
                 self.c.theme == Theme::Light,
             );
             let q = &usage.short;
-            let tint = [CLAUDE, accent(self.c)][index];
+            let tint = [CLAUDE, accent(self.c), AG][index];
+            if let Some(n) = usage.credits.iter().flatten().next() {
+                a.text(
+                    &format!("{n} кр."),
+                    B::new(start + 24., 0., 74., HEIGHT),
+                    13.,
+                    true,
+                    false,
+                    ink,
+                );
+                continue;
+            }
             let flash = self.bump[index][0].1;
             a.text(
                 &self.amount(index, 0, q),
@@ -354,8 +471,8 @@ impl Island<'_> {
         );
         let mut y = HEIGHT + USAGE_TOP;
         for (i, u) in self.limits.iter().enumerate().filter(|(_, r)| r.visible) {
-            let tint = [CLAUDE, accent(self.c)][i];
-            let card = B::new(left + 10., y, width - 20., USAGE_CARD);
+            let tint = [CLAUDE, accent(self.c), AG][i];
+            let card = B::new(left + 10., y, width - 20., card_height(i, u));
             a.fill(card, 16., alpha(ink, if light { 6 } else { 14 }));
             a.stroke(card, 16., alpha(ink, if light { 22 } else { 18 }));
             let (cx, right) = (card.x + 14., card.x + card.w - 14.);
@@ -374,7 +491,11 @@ impl Island<'_> {
             let age = if u.sampled == 0 {
                 age
             } else {
-                format!("обновлено {age}")
+                if u.credits.iter().any(Option::is_some) {
+                    format!("Остаток • {age}")
+                } else {
+                    format!("обновлено {age}")
+                }
             };
             a.text(
                 &age,
@@ -410,10 +531,41 @@ impl Island<'_> {
                     },
                 );
             }
+            if u.credits.iter().any(Option::is_some) {
+                for (j, credit) in u.credits.iter().enumerate() {
+                    if let Some(n) = credit {
+                        let x = cx + j as f32 * (right - cx + 8.) / 2.;
+                        let w = (right - cx - 8.) / 2.;
+                        a.fill(B::new(x, y + 59., w, 33.), 9., alpha(tint, 24));
+                        a.text(
+                            &format!("{}   {n} кр.", ["Prompt", "Flow"][j]),
+                            B::new(x, y + 59., w, 33.),
+                            13.,
+                            true,
+                            true,
+                            ink,
+                        );
+                    }
+                }
+                y += card.h + USAGE_GAP;
+                continue;
+            }
             for (j, (q, label)) in [(&u.short, "5 часов"), (&u.week, "7 дней")]
                 .into_iter()
                 .enumerate()
             {
+                let label = if i == 2 {
+                    if j == 1 && q.is_none() {
+                        continue;
+                    }
+                    if q.is_none() {
+                        "Квота"
+                    } else {
+                        &u.models[j]
+                    }
+                } else {
+                    label
+                };
                 let my = y + 62. + j as f32 * 36.;
                 let hot = q.as_ref().is_some_and(|q| q.used >= 90);
                 let warn = if light {
@@ -430,11 +582,15 @@ impl Island<'_> {
                     alpha(ink, 215)
                 };
                 // One column for both reset captions.
-                let w = ["5 часов", "7 дней"]
-                    .map(|l| pixels::text_width(l, 12.5, false))
-                    .into_iter()
-                    .fold(0., f32::max)
-                    + 3.;
+                let w = if i == 2 {
+                    108.
+                } else {
+                    ["5 часов", "7 дней"]
+                        .map(|l| pixels::text_width(l, 12.5, false))
+                        .into_iter()
+                        .fold(0., f32::max)
+                        + 3.
+                };
                 a.text(label, B::new(cx, my, w, 18.), 12.5, false, false, label_ink);
                 if let Some(q) = q
                     && (q.reset.is_some() || q.estimate.is_some())
@@ -518,7 +674,7 @@ impl Island<'_> {
                     }
                 }
             }
-            y += USAGE_CARD + USAGE_GAP;
+            y += card.h + USAGE_GAP;
         }
     }
     fn player(&self, a: &mut Canvas, body: Span) {
@@ -667,19 +823,43 @@ impl Island<'_> {
         }
     }
     pub fn draw(&self, s: f32) -> Pixmap {
+        self.draw_at(s, self.open)
+    }
+    pub fn transition_frame(&self, s: f32, cache: &mut Option<Pixmap>) -> Pixmap {
+        if self.open <= 0. || self.open >= 1. {
+            *cache = None;
+            return self.draw(s);
+        }
+        // Only the silhouette changes while opening or closing. Clip a single
+        // full-resolution panel instead of laying out all its labels every frame.
+        let full = cache.get_or_insert_with(|| self.draw_at(s, 1.));
+        let (music, usage) = self.spans();
+        let closed = usage.unwrap_or(music).right - music.left;
+        let size = |base: f32, end: u32| {
+            (base * s + (end as f32 - base * s) * self.open)
+                .round()
+                .clamp(1., end as f32) as u32
+        };
+        let w = size(closed, full.width());
+        let h = size(HEIGHT, full.height());
+        let rect = IntRect::from_xywh(((full.width() - w) / 2) as i32, 0, w, h).unwrap();
+        let mut frame = full.clone_rect(rect).unwrap();
+        let mut mask = Mask::new(w, h).unwrap();
+        mask.fill_path(
+            &island_shape(w as f32 / s, h as f32 / s),
+            FillRule::Winding,
+            true,
+            Transform::from_scale(s, s),
+        );
+        frame.apply_mask(&mask);
+        frame
+    }
+    fn draw_at(&self, s: f32, open: f32) -> Pixmap {
         let bounds = Span {
             left: 0.,
             right: 1200.,
         };
-        let triggers = trigger_layout_sized(
-            bounds,
-            600.,
-            1.,
-            Some(Self::music_width(self.track)),
-            self.count(),
-        );
-        let [(_, music), (_, usage)] = triggers;
-        let music = music.unwrap();
+        let (music, usage) = self.spans();
         let row = Span {
             left: music.left,
             right: usage.unwrap_or(music).right,
@@ -688,7 +868,16 @@ impl Island<'_> {
         let height = if self.toast.is_some() {
             46.
         } else if self.panel == Panel::Usage {
-            USAGE_TOP + 12. + self.count() as f32 * (USAGE_CARD + USAGE_GAP) - USAGE_GAP
+            USAGE_TOP
+                + 12.
+                + self
+                    .limits
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| r.visible)
+                    .map(|(i, r)| card_height(i, r) + USAGE_GAP)
+                    .sum::<f32>()
+                - USAGE_GAP
         } else {
             192.
         };
@@ -702,7 +891,7 @@ impl Island<'_> {
             width: span.width(),
             height: HEIGHT + height,
         };
-        let visible = closed.towards(opened, self.open);
+        let visible = closed.towards(opened, open);
         let mut a = Canvas::new(visible.width, visible.height, s);
         let bg = self.bg();
         let light = self.c.theme == Theme::Light;
@@ -751,7 +940,7 @@ impl Island<'_> {
             left: span.left - visible.left,
             right: span.right - visible.left,
         };
-        if self.open > 0.03 {
+        if open > 0.03 {
             let body = local(content_span(span, 1.));
             if let Some(msg) = self.toast {
                 a.text(
@@ -774,7 +963,7 @@ impl Island<'_> {
             a.fill(B::new(x, 7., 1., HEIGHT - 14.), 0., alpha(self.ink(), 37));
             self.compact_usage(&mut a, local(u));
         }
-        if self.open > 0. && self.open < 1. {
+        if open > 0. && open < 1. {
             let mut mask = Mask::new(a.image.width(), a.image.height()).unwrap();
             mask.fill_path(&shape, FillRule::Winding, true, a.t);
             a.image.apply_mask(&mask)
