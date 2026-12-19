@@ -1,0 +1,12 @@
+{
+  "animation_speed": 1.0,
+  "island": true,
+  "crab": true,
+  "sprite_path": null,
+  "theme": "dark",
+  "accent": "#87BEF5",
+  "monitors": "primary",
+  "limits": true,
+  "show_remaining": false,
+  "notifications": true
+}
