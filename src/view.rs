@@ -59,6 +59,8 @@ pub struct View {
     check_at: Instant,
     island_dirty: bool,
     open: RevealMotion,
+    solo: RevealMotion,
+    outgoing: Limits,
     transition: Option<tiny_skia::Pixmap>,
     /// 0 = slid up off the top edge, 1 = fully visible.
     reveal: Spring,
@@ -104,6 +106,8 @@ impl View {
             check_at: now,
             island_dirty: true,
             open: RevealMotion::default(),
+            solo: RevealMotion::default(),
+            outgoing: Limits::default(),
             transition: None,
             reveal: Spring::default(),
             buttons: None,
@@ -225,7 +229,26 @@ impl View {
         let now = f.now;
         let x = (p.x - self.screen.center()) as f32 / s;
         let y = (p.y - self.screen.y) as f32 / s;
-        if !f.limits.iter().any(|r| r.visible) || !f.config.limits {
+        let empty = !f.limits.iter().any(|r| r.visible) || !f.config.limits;
+        let target = if empty && !f.track.title.is_empty() {
+            1.
+        } else {
+            0.
+        };
+        let before = self.solo.x;
+        let resizing = self.solo.step(target, dt.min(0.03) * 0.78);
+        if before != self.solo.x {
+            self.island_dirty = true;
+            self.transition = None;
+        }
+        if !empty && self.outgoing != *f.limits {
+            self.outgoing = f.limits.clone();
+        }
+        let exiting = empty && resizing && target == 1.;
+        if empty && !exiting {
+            self.outgoing = Limits::default();
+        }
+        if empty {
             self.split = f32::INFINITY;
             self.panel = Panel::Music;
         }
@@ -286,7 +309,8 @@ impl View {
             let island = Island {
                 c: f.config,
                 track: f.track,
-                limits: f.limits,
+                limits: if exiting { &self.outgoing } else { f.limits },
+                solo: self.solo.x,
                 time: f.clock,
                 toast: f.toast,
                 open: self.open.x.clamp(0., 1.),
@@ -299,7 +323,7 @@ impl View {
                 bump: self.bump,
             };
             let pix = island.transition_frame(s, &mut self.transition);
-            self.split = island.split();
+            self.split = if empty { f32::INFINITY } else { island.split() };
             let slide = (self.slide() * (pix.height() + 2) as f32) as i32;
             self.island.draw(
                 &pix,
@@ -308,7 +332,7 @@ impl View {
             );
             self.island_dirty = false;
         }
-        anim
+        anim || resizing
     }
     /// Count the drawn limits up or down to the readings; flash on a change.
     fn ease_gauges(&mut self, f: &Scene, dt: f32) -> bool {

@@ -152,13 +152,20 @@ pub fn run(dir: &Path) -> Result<(), String> {
                 if config.hide_tray != c.hide_tray {
                     tray = (!c.hide_tray).then(|| Tray::new(host.h));
                 }
-                let only_tray_changed = config.hide_tray != c.hide_tray
-                    && Config {
-                        hide_tray: c.hide_tray,
-                        ..config.clone()
-                    } == c;
+                // Preserve the current player width when a provider is toggled.
+                let keep_views = Config {
+                    hide_tray: c.hide_tray,
+                    claude: c.claude,
+                    codex: c.codex,
+                    antigravity: c.antigravity,
+                    limits: c.limits,
+                    ..config.clone()
+                } == c
+                    && config != c;
                 config = c;
-                if !only_tray_changed {
+                if keep_views {
+                    dirty(&mut views);
+                } else {
                     art = sprite(&config, dir);
                     views = make_views(&config)?;
                     pending = true;

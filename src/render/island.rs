@@ -125,6 +125,7 @@ pub struct Island<'a> {
     pub time: &'a str,
     pub toast: Option<&'a str>,
     pub open: f32,
+    pub solo: f32,
     pub panel: Panel,
     pub hover: Option<usize>,
     pub levels: [u8; 4],
@@ -162,6 +163,27 @@ impl Island<'_> {
             .count()
     }
     fn spans(&self) -> (Span, Option<Span>) {
+        let (base, usage) = self.base_spans();
+        if self.solo == 0. {
+            return (base, usage);
+        }
+        let wide = if self.c.compact { 268. } else { 390. };
+        let width = base.width() + (wide - base.width()) * self.solo;
+        let extra = usage.map_or(0., |u| u.right - base.right) * (1. - self.solo);
+        let left = 600. - (width + extra) * 0.5;
+        let music = Span {
+            left,
+            right: left + width,
+        };
+        (
+            music,
+            usage.filter(|_| extra > 0.).map(|_| Span {
+                left: music.right + 8. * (1. - self.solo),
+                right: music.right + extra,
+            }),
+        )
+    }
+    fn base_spans(&self) -> (Span, Option<Span>) {
         let count = self.count();
         if self.c.compact {
             let w = if count == 0 { 86. } else { 70. };
@@ -254,20 +276,32 @@ impl Island<'_> {
                     a.text("♫", B::new(x, 0., 18., HEIGHT), 16., true, true, ink);
                 }
                 let tint = accent(self.c);
+                let viz = left + width - 22. - 16. * self.solo;
+                let title_width = viz - x - 32.;
+                if title_width > 18. {
+                    a.text(
+                        &track.title,
+                        B::new(x + 25., 0., title_width, HEIGHT),
+                        13.,
+                        true,
+                        false,
+                        alpha(ink, ((title_width - 18.) * 8.).min(255.) as u8),
+                    );
+                }
                 if track.playing {
                     for (i, level) in self.levels.iter().enumerate() {
                         let h = ([5., 11., 8., 5.][i] + f32::from(*level) * 0.22)
                             .min(16.)
                             .round();
                         a.fill(
-                            B::new(x + 24. + i as f32 * 4., (HEIGHT - h) * 0.5, 2., h),
+                            B::new(viz + i as f32 * 4., (HEIGHT - h) * 0.5, 2., h),
                             1.,
                             tint,
                         )
                     }
                 } else {
-                    for dx in [27., 33.] {
-                        a.fill(B::new(x + dx, 9., 3., 10.), 1.5, alpha(ink, 200))
+                    for dx in [3., 9.] {
+                        a.fill(B::new(viz + dx, 9., 3., 10.), 1.5, alpha(ink, 200))
                     }
                 }
             } else {
@@ -285,7 +319,11 @@ impl Island<'_> {
         }
         let side = 18.;
         let x = 23. + side;
-        let right_pad = if self.count() > 0 { 12. } else { 22. };
+        let right_pad = if self.count() > 0 {
+            12. + 10. * self.solo
+        } else {
+            22.
+        };
         let viz_room = if active { VISUALIZER_ROOM } else { 0. };
         let note_x = left + 18.;
         if let Some(cover) = &track.cover {
@@ -960,10 +998,40 @@ impl Island<'_> {
         self.compact_player(&mut a, local(music));
         if let Some(u) = usage {
             let x = ((music.right + u.left) / 2.).round() - visible.left;
-            a.fill(B::new(x, 7., 1., HEIGHT - 14.), 0., alpha(self.ink(), 37));
-            self.compact_usage(&mut a, local(u));
+            if self.solo == 0. {
+                a.fill(B::new(x, 7., 1., HEIGHT - 14.), 0., alpha(self.ink(), 37));
+                self.compact_usage(&mut a, local(u));
+            } else {
+                // Reveal the original row through a growing clip. Never squeeze icons or text.
+                let full = self.base_spans().1.unwrap().width();
+                let opacity = (u.width() / full).clamp(0., 1.);
+                let mut layer = Canvas::new(u.width(), HEIGHT, s);
+                self.compact_usage(
+                    &mut layer,
+                    Span {
+                        left: 0.,
+                        right: full,
+                    },
+                );
+                a.fill(
+                    B::new(x, 7., 1., HEIGHT - 14.),
+                    0.,
+                    alpha(self.ink(), (37. * opacity) as u8),
+                );
+                a.image.draw_pixmap(
+                    (local(u).left * s).round() as i32,
+                    0,
+                    layer.image.as_ref(),
+                    &PixmapPaint {
+                        opacity,
+                        ..Default::default()
+                    },
+                    Transform::identity(),
+                    None,
+                );
+            }
         }
-        if open > 0. && open < 1. {
+        if (open > 0. && open < 1.) || (self.solo > 0. && self.solo < 1.) {
             let mut mask = Mask::new(a.image.width(), a.image.height()).unwrap();
             mask.fill_path(&shape, FillRule::Winding, true, a.t);
             a.image.apply_mask(&mask)

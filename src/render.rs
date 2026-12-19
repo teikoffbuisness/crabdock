@@ -390,6 +390,7 @@ mod tests {
             ("usage", crate::muelle::layout::Island::Usage, 1.),
         ] {
             let p = Island {
+                solo: 0.,
                 c: &Config::default(),
                 track: &track,
                 limits: &limits,
@@ -525,6 +526,7 @@ mod tests {
                 gauge[0][0] = 46.;
             }
             let p = Island {
+                solo: 0.,
                 c,
                 track: &track,
                 limits,
@@ -554,8 +556,9 @@ mod tests {
             r.visible = true;
         }
         let mut track = Track::default();
-        track.title = "Music".into();
+        track.title = "Пытаюсь увеличить длину названия видео в плеере".into();
         let mut island = Island {
+            solo: 0.,
             c: &c,
             track: &track,
             limits: &limits,
@@ -580,16 +583,36 @@ mod tests {
                 r.short = Some(crate::limits::Quota::default());
             }
             let sample = Island {
+                solo: if count == 0 { 1. } else { 0. },
                 limits: &subset,
                 agents: [false, true, false],
                 gauge: [[25.; 2]; 3],
                 ..island
             };
             let p = sample.draw(1.);
-            assert_eq!(p.width(), [86, 166, 242, 318][count]);
+            assert_eq!(p.width(), [268, 166, 242, 318][count]);
             if std::env::var_os("CRABDOCK_PREVIEW").is_some() {
                 p.save_png(format!(".qa/mini-{count}.png")).unwrap();
             }
+        }
+        let normal = Config::default();
+        let mut single = limits.clone();
+        single[0].visible = false;
+        single[2].visible = false;
+        for (cfg, start, end) in [(&normal, 367, 390), (&c, 166, 268)] {
+            let mut last = start;
+            for n in [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98, 99, 100] {
+                let sample = Island {
+                    c: cfg,
+                    limits: &single,
+                    solo: n as f32 / 100.,
+                    ..island
+                };
+                let p = sample.draw(1.);
+                assert!(p.width() >= last && p.width() <= end);
+                last = p.width();
+            }
+            assert_eq!(last, end);
         }
         assert_eq!(island.split(), -85.);
         island.open = 1.;
@@ -601,6 +624,7 @@ mod tests {
     #[test]
     fn island_rasterizes_at_fractional_dpi() {
         let p = Island {
+            solo: 0.,
             c: &Config::default(),
             track: &Track::default(),
             limits: &Limits::default(),
