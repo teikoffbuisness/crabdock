@@ -56,6 +56,14 @@ fn start() -> Result<(), String> {
         _ => {}
     }
     let Some(_instance) = win::single() else {
+        if core::Config::load(&dir.join("config.json")).is_ok_and(|c| c.hide_tray) {
+            unsafe {
+                let h = FindWindowW(w!("CrabDock.Surface"), w!("CrabDock"));
+                if !h.is_null() {
+                    PostMessageW(h, WM_COMMAND, 1, 0);
+                }
+            }
+        }
         return Ok(());
     };
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

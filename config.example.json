@@ -2,6 +2,7 @@
   "animation_speed": 1.0,
   "island": true,
   "compact": false,
+  "hide_tray": false,
   "crab": true,
   "sprite_path": null,
   "theme": "dark",

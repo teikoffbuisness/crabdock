@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::Monitors;
 pub const W: f32 = 608.;
-pub const H: f32 = 678.;
+pub const H: f32 = 710.;
 const MINT: Ink = [120, 241, 215, 255];
 const TEXT: Ink = [246, 248, 255, 255];
 const DIM: Ink = [190, 200, 220, 255];
@@ -20,6 +20,7 @@ pub enum Action {
     Island,
     Crab,
     Startup,
+    HideTray,
     Notify,
     Light,
     All,
@@ -385,7 +386,7 @@ pub fn render(
     for (id, label, b) in [
         (Sprite, "Выбрать PNG", B::new(446., 550., 120., 31.)),
         (Clear, "Сбросить", B::new(355., 550., 86., 31.)),
-        (Cancel, "Отмена", B::new(320., 615., 106., 41.)),
+        (Cancel, "Отмена", B::new(320., 631., 106., 41.)),
         (
             Save,
             if applied {
@@ -393,7 +394,7 @@ pub fn render(
             } else {
                 "Применить"
             },
-            B::new(438., 615., 146., 41.),
+            B::new(438., 631., 146., 41.),
         ),
     ] {
         if id == Clear && c.sprite_path.is_none() {
@@ -420,25 +421,23 @@ pub fn render(
             if id == Save { DARK } else { TEXT },
         )
     }
-    let startup_row = B::new(24., 615., 286., 41.);
-    if hit(Startup, startup_row) {
-        a.fill(startup_row, 18., alpha(WHITE, 16))
+    for (id, label, on, y) in [
+        (Startup, "Запускать при входе в Windows", startup, 615.),
+        (HideTray, "Скрыть значок в трее", c.hide_tray, 653.),
+    ] {
+        let row = B::new(24., y, 286., 36.);
+        if hit(id, row) {
+            a.fill(row, 18., alpha(WHITE, 16))
+        }
+        switch(&mut a, 32., y + 7., on);
+        a.text(label, B::new(81., y, 226., 36.), 14., false, false, TEXT);
     }
-    switch(&mut a, 32., 624., startup);
-    a.text(
-        "Запускать при входе в Windows",
-        B::new(81., 615., 226., 41.),
-        14.,
-        false,
-        false,
-        TEXT,
-    );
     (a.image, regions)
 }
 #[test]
 fn preview_settings() {
     let (p, regions) = render(&Config::default(), 1., None, false, false);
-    assert_eq!(regions.len(), 25);
+    assert_eq!(regions.len(), 26);
     if std::env::var_os("CRABDOCK_PREVIEW").is_some() && std::path::Path::new(".qa").exists() {
         p.save_png(".qa/glass.png").unwrap()
     }

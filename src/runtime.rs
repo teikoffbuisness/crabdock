@@ -60,7 +60,7 @@ pub fn run(dir: &Path) -> Result<(), String> {
     }
     let mut config = Config::load(&path).unwrap_or_default();
     let host = win::init()?;
-    let tray = Tray::new(host.h);
+    let mut tray = (!config.hide_tray).then(|| Tray::new(host.h));
     let hotkey = win::hotkey(&host);
     let meter = crate::muelle::audio_meter::Watch::new(host.h as isize, 0x8000 + 54);
     let (refresh, snapshots) = worker::start(path.clone(), config.clone());
@@ -87,7 +87,9 @@ pub fn run(dir: &Path) -> Result<(), String> {
                     break;
                 }
                 Event::Restart => {
-                    tray.add();
+                    if let Some(icon) = &tray {
+                        icon.add();
+                    }
                     pending = true;
                     continue;
                 }
@@ -147,10 +149,20 @@ pub fn run(dir: &Path) -> Result<(), String> {
         }
         while let Ok(snap) = snapshots.try_recv() {
             if let Some(c) = snap.config {
+                if config.hide_tray != c.hide_tray {
+                    tray = (!c.hide_tray).then(|| Tray::new(host.h));
+                }
+                let only_tray_changed = config.hide_tray != c.hide_tray
+                    && Config {
+                        hide_tray: c.hide_tray,
+                        ..config.clone()
+                    } == c;
                 config = c;
-                art = sprite(&config, dir);
-                views = make_views(&config)?;
-                pending = true;
+                if !only_tray_changed {
+                    art = sprite(&config, dir);
+                    views = make_views(&config)?;
+                    pending = true;
+                }
             }
             if snap.error.is_some() {
                 toast = Some((

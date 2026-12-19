@@ -70,6 +70,7 @@ fn change(h: HWND, id: Action, c: &mut Config) -> Result<(), String> {
         Remaining => c.show_remaining ^= true,
         Island => c.island ^= true,
         Crab => c.crab ^= true,
+        HideTray => c.hide_tray ^= true,
         Notify => c.notifications ^= true,
         Light => {
             c.theme = if c.theme == Theme::Light {
@@ -326,5 +327,13 @@ fn modes_and_switches() {
     assert!(c.compact && !c.claude && c.codex && !c.antigravity);
     assert!(!orig.compact && orig.claude && orig.antigravity);
     change(null_mut(), Action::Normal, &mut c).unwrap();
-    assert!(!c.compact)
+    assert!(!c.compact && !c.hide_tray);
+    change(null_mut(), Action::HideTray, &mut c).unwrap();
+    assert!(
+        Config::parse(&serde_json::to_string(&c).unwrap())
+            .unwrap()
+            .hide_tray
+    );
+    change(null_mut(), Action::HideTray, &mut c).unwrap();
+    assert_eq!(c.hide_tray, orig.hide_tray)
 }
