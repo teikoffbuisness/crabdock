@@ -109,39 +109,43 @@ fn client(path: &str) -> Option<usize> {
     }
 }
 
+/// Which AI clients are running, including ones minimised to the tray:
+/// a process scan, not a window scan.
 fn open_clients() -> [bool; 3] {
-    use windows_sys::Win32::{Foundation::*, System::Threading::*, UI::WindowsAndMessaging::*};
-    unsafe extern "system" fn visit(hwnd: HWND, param: LPARAM) -> i32 {
-        unsafe {
-            if IsWindowVisible(hwnd) == 0
-                || GetWindowTextLengthW(hwnd) == 0
-                || GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0
-            {
-                return 1;
-            }
-            let mut pid = 0;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if process.is_null() {
-                return 1;
-            }
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len);
-            CloseHandle(process);
-            // EnumWindows invokes callbacks synchronously on this thread.
-            let found = &mut *(param as *mut [bool; 3]);
-            if ok != 0
-                && let Some(i) = client(&String::from_utf16_lossy(&buf[..len as usize]))
-            {
-                found[i] = true;
-            }
-            i32::from(!found.iter().all(|&v| v))
-        }
-    }
+    use windows_sys::Win32::{
+        Foundation::*, System::Diagnostics::ToolHelp::*, System::Threading::*,
+    };
     let mut found = [false; 3];
     unsafe {
-        EnumWindows(Some(visit), std::ptr::addr_of_mut!(found) as LPARAM);
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return found;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snap, &mut entry) != 0;
+        while more && !found.iter().all(|&v| v) {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(260);
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            // Cheap filter on the bare name before opening the process.
+            if client(&name).is_some() || name.eq_ignore_ascii_case("chatgpt.exe") {
+                let process =
+                    OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
+                if !process.is_null() {
+                    let mut buf = [0u16; 1024];
+                    let mut n = buf.len() as u32;
+                    let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut n);
+                    CloseHandle(process);
+                    if ok != 0
+                        && let Some(i) = client(&String::from_utf16_lossy(&buf[..n as usize]))
+                    {
+                        found[i] = true;
+                    }
+                }
+            }
+            more = Process32NextW(snap, &mut entry) != 0;
+        }
+        CloseHandle(snap);
     }
     found
 }
