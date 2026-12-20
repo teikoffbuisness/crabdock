@@ -51,7 +51,32 @@ impl RevealMotion {
         self.phase != goal
     }
 }
+#[derive(Default)]
+struct TabGuard {
+    dwell: Option<(Instant, i32)>,
+    visible: bool,
+}
+impl TabGuard {
+    fn show(&mut self, now: Instant, edge: Option<i32>, over: bool, pressed: bool) -> bool {
+        if self.visible {
+            self.visible = over || edge.is_some();
+        } else if let Some(x) = edge.filter(|_| !pressed) {
+            let (since, start) = self.dwell.get_or_insert((now, x));
+            if start.abs_diff(x) > 5 {
+                self.dwell = Some((now, x))
+            } else if now.duration_since(*since) >= Duration::from_millis(320) {
+                self.visible = true;
+                self.dwell = None;
+            }
+        } else {
+            self.dwell = None
+        }
+        self.visible
+    }
+}
 pub struct View {
+    browser: bool,
+    guard: TabGuard,
     pub screen: Screen,
     pet: Window,
     island: Window,
@@ -103,6 +128,8 @@ impl View {
             pet: Window::new("CrabDock.Crab", true)?,
             island: Window::new("CrabDock.Island", true)?,
             hidden: false,
+            browser: false,
+            guard: TabGuard::default(),
             check_at: now,
             island_dirty: true,
             open: RevealMotion::default(),
@@ -189,10 +216,40 @@ impl View {
         if f.now >= self.check_at {
             self.check_at = f.now + Duration::from_millis(240);
             self.hidden = self.screen.full();
+            self.browser = f.config.browser_hide && !self.hidden && self.screen.browser_tabs();
+            if !self.browser || f.concealed {
+                self.guard = TabGuard::default();
+            }
         }
         if self.hidden {
             self.hide();
             return 180;
+        }
+        if self.browser && !f.concealed {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+            let x = f.cursor.x - self.screen.center();
+            let edge = (f.cursor.y == self.screen.y && x.abs() <= (54. * self.screen.scale) as i32)
+                .then_some(x);
+            let held = edge.is_some()
+                && [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+                    .into_iter()
+                    .any(|k| unsafe { GetAsyncKeyState(k as i32) < 0 });
+            if !self.guard.show(
+                f.now,
+                edge,
+                self.island.contains(f.cursor) || self.pet.contains(f.cursor),
+                held,
+            ) {
+                if self.reveal.x != 0. || self.open.x != 0. {
+                    self.reveal = Spring::default();
+                    self.open = RevealMotion::default();
+                    self.expanded_until = f.now;
+                    self.trigger = None;
+                    self.transition = None;
+                }
+                self.hide();
+                return if edge.is_some() { 16 } else { 65 };
+            }
         }
         let dt = f.dt * f.config.animation_speed;
         let sliding = self
@@ -472,4 +529,19 @@ impl View {
         }
         walking
     }
+}
+
+#[test]
+fn tabs_allow_clicks_and_drag_before_deliberate_reveal() {
+    let t = Instant::now();
+    let mut g = TabGuard::default();
+    let mut tick = |ms, x, over, pressed| g.show(t + Duration::from_millis(ms), x, over, pressed);
+    assert!(!tick(0, Some(0), true, false));
+    assert!(!tick(200, Some(0), false, true));
+    assert!(!tick(600, Some(0), false, true));
+    assert!(!tick(610, Some(0), false, false));
+    assert!(!tick(900, Some(20), false, false));
+    assert!(tick(1250, Some(20), false, false));
+    assert!(tick(1300, None, true, false));
+    assert!(!tick(1400, None, false, false));
 }

@@ -21,6 +21,8 @@ pub enum Action {
     Crab,
     Startup,
     HideTray,
+    BrowserShow,
+    BrowserHide,
     Notify,
     Light,
     All,
@@ -248,6 +250,35 @@ pub fn render(
         false,
         DIM,
     );
+    a.text(
+        "В развёрнутом браузере",
+        B::new(277., 12., 252., 21.),
+        13.,
+        true,
+        true,
+        DIM,
+    );
+    pane(&mut a, B::new(277., 36., 252., 36.), 18., false);
+    for (action, label, x, selected) in [
+        (BrowserShow, "Показывать", 280., !c.browser_hide),
+        (BrowserHide, "Скрывать", 403., c.browser_hide),
+    ] {
+        let b = B::new(x, 39., 123., 30.);
+        let hot = hit(action, b);
+        if selected {
+            a.fill(b, 15., MINT)
+        } else if hot {
+            a.fill(b, 15., alpha(WHITE, 25))
+        }
+        a.text(
+            label,
+            b,
+            14.,
+            true,
+            true,
+            if selected { DARK } else { TEXT },
+        );
+    }
     let close = B::new(550., 30., 32., 32.);
     let hot = hit(Close, close);
     a.fill(close, 16., alpha(WHITE, if hot { 56 } else { 21 }));
@@ -437,7 +468,7 @@ pub fn render(
 #[test]
 fn preview_settings() {
     let (p, regions) = render(&Config::default(), 1., None, false, false);
-    assert_eq!(regions.len(), 26);
+    assert_eq!(regions.len(), 28);
     if std::env::var_os("CRABDOCK_PREVIEW").is_some() && std::path::Path::new(".qa").exists() {
         p.save_png(".qa/glass.png").unwrap()
     }

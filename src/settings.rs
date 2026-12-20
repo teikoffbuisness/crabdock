@@ -70,6 +70,8 @@ fn change(h: HWND, id: Action, c: &mut Config) -> Result<(), String> {
         Remaining => c.show_remaining ^= true,
         Island => c.island ^= true,
         Crab => c.crab ^= true,
+        BrowserShow => c.browser_hide = false,
+        BrowserHide => c.browser_hide = true,
         HideTray => c.hide_tray ^= true,
         Notify => c.notifications ^= true,
         Light => {
@@ -336,4 +338,15 @@ fn modes_and_switches() {
     );
     change(null_mut(), Action::HideTray, &mut c).unwrap();
     assert_eq!(c.hide_tray, orig.hide_tray)
+}
+
+#[test]
+fn browser_choice_is_idempotent() {
+    let mut c = Config::default();
+    for (action, hidden) in [(Action::BrowserShow, false), (Action::BrowserHide, true)] {
+        for _ in 0..2 {
+            change(null_mut(), action, &mut c).unwrap();
+            assert_eq!(c.browser_hide, hidden);
+        }
+    }
 }

@@ -388,6 +388,58 @@ impl Screen {
     pub fn center(self) -> i32 {
         self.x + self.w / 2
     }
+    pub fn browser_tabs(self) -> bool {
+        use windows_sys::Win32::System::Threading::*;
+        unsafe {
+            let h = GetForegroundWindow();
+            let mut r = RECT::default();
+            if h.is_null()
+                || IsZoomed(h) == 0
+                || IsIconic(h) != 0
+                || GetWindowRect(h, &mut r) == 0
+                || r.top > self.y
+                || r.bottom <= self.y
+                || r.left > self.center()
+                || r.right <= self.center()
+            {
+                return false;
+            }
+            match class(h).as_str() {
+                "MozillaWindowClass" => return true,
+                "Chrome_WidgetWin_1" | "Chrome_WidgetWin_0" => {}
+                _ => return false,
+            }
+            // Electron apps use the same class as Chromium.
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, &mut pid);
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return false;
+            }
+            let guard = Handle(process);
+            let mut buf = [0u16; 1024];
+            let mut n = buf.len() as u32;
+            if QueryFullProcessImageNameW(guard.0, 0, buf.as_mut_ptr(), &mut n) == 0 {
+                return false;
+            }
+            matches!(
+                String::from_utf16_lossy(&buf[..n as usize])
+                    .to_ascii_lowercase()
+                    .rsplit('\\')
+                    .next(),
+                Some(
+                    "chrome.exe"
+                        | "msedge.exe"
+                        | "brave.exe"
+                        | "opera.exe"
+                        | "vivaldi.exe"
+                        | "browser.exe"
+                        | "chromium.exe"
+                        | "arc.exe"
+                )
+            )
+        }
+    }
     pub fn full(self) -> bool {
         unsafe {
             let h = GetForegroundWindow();
